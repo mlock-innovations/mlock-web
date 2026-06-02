@@ -24,6 +24,9 @@ async function request<T>(
 
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+    // Local Docker uses SKIP_FIREBASE_AUTH=true — also send x-user-id
+    const uid = typeof window !== 'undefined' ? localStorage.getItem('mlock_uid') : null;
+    if (uid) headers['x-user-id'] = uid;
   }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
