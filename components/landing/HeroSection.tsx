@@ -29,7 +29,7 @@ export function HeroSection() {
               <span style={{ fontStyle: 'italic', color: '#2997ff' }}>Explore freely.</span>
             </h1>
 
-            <p className="hero-fade-3" style={{ fontSize: '16px', color: 'rgba(255,255,255,0.48)', lineHeight: 1.7, marginBottom: '36px', maxWidth: '380px' }}>
+            <p className="hero-fade-3" style={{ fontSize: '16px', color: 'rgba(255,255,255,0.75)', lineHeight: 1.7, marginBottom: '36px', maxWidth: '380px' }}>
               Secure smart lockers at railway stations, malls, and airports across India. Book in 30 seconds. Unlock with your phone.
             </p>
 
@@ -37,10 +37,10 @@ export function HeroSection() {
               <Link href="/booking" style={{ display: 'inline-block', background: '#0071e3', color: '#fff', fontSize: '15px', fontWeight: 500, padding: '12px 26px', borderRadius: '980px', textDecoration: 'none', boxShadow: '0 0 20px rgba(0,113,227,0.35)' }}>
                 Find a locker
               </Link>
-              <a href="#how-it-works" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'rgba(255,255,255,0.55)', fontSize: '15px', textDecoration: 'none', border: '1px solid rgba(255,255,255,0.12)', padding: '12px 22px', borderRadius: '980px' }}>
+              <a href="#how-it-works" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'rgba(255,255,255,0.75)', fontSize: '15px', textDecoration: 'none', border: '1px solid rgba(255,255,255,0.12)', padding: '12px 22px', borderRadius: '980px' }}>
                 How it works
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                  <path d="M2.5 7h9M8 3.5l3.5 3.5L8 10.5" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                  <path d="M2.5 7h9M8 3.5l3.5 3.5L8 10.5" stroke="rgba(255,255,255,0.75)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
               </a>
             </div>

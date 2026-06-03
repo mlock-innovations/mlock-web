@@ -118,10 +118,7 @@ function StationCard({ station, city }: { station: Station; city: string }) {
       href={`/stations/${city}/${slug}`}
       style={{ textDecoration: 'none', display: 'block' }}
     >
-      <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '16px', padding: '24px 28px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '16px', alignItems: 'center', transition: 'box-shadow 0.2s, border-color 0.2s', cursor: 'pointer' }}
-        onMouseEnter={(e) => { const el = e.currentTarget as HTMLDivElement; el.style.boxShadow = '0 4px 24px rgba(0,0,0,0.08)'; el.style.borderColor = 'rgba(0,113,227,0.3)'; }}
-        onMouseLeave={(e) => { const el = e.currentTarget as HTMLDivElement; el.style.boxShadow = 'none'; el.style.borderColor = 'rgba(0,0,0,0.08)'; }}
-      >
+      <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '16px', padding: '24px 28px', display: 'grid', gridTemplateColumns: '1fr auto', gap: '16px', alignItems: 'center', cursor: 'pointer' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
             <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--black)', letterSpacing: '-0.2px' }}>{station.name}</h2>

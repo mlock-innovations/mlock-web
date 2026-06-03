@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/useAuth';
@@ -72,9 +72,9 @@ function StepBar({ current }: { current: Step }) {
 
 // ── Main page ──────────────────────────────────────────────────────────────
 
-export default function BookingPage() {
+function BookingPageInner() {
   const { token, ready } = useAuth();
-  const router = useRouter();
+  const _router = useRouter(); // eslint-disable-line @typescript-eslint/no-unused-vars
   const searchParams = useSearchParams();
 
   const [step, setStep] = useState<Step>('station');
@@ -437,5 +437,13 @@ export default function BookingPage() {
         </div>
       </main>
     </>
+  );
+}
+
+export default function BookingPage() {
+  return (
+    <Suspense fallback={<div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading...</div>}>
+      <BookingPageInner />
+    </Suspense>
   );
 }

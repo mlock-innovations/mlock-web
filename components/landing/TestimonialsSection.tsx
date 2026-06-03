@@ -36,7 +36,7 @@ export function TestimonialsSection() {
               </div>
 
               <p style={{ fontSize: '15px', color: 'var(--black)', lineHeight: 1.65, marginBottom: '24px', letterSpacing: '-0.1px' }}>
-                "{t.text}"
+                &ldquo;{t.text}&rdquo;
               </p>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

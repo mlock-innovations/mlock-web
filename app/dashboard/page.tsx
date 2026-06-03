@@ -81,7 +81,7 @@ function useWebSocket(token: string | null, onMessage: (data: unknown) => void) 
   }, [token, onMessage]);
 }
 
-function ActiveBookingCard({ booking, token }: { booking: ActiveBooking; token: string }) {
+function ActiveBookingCard({ booking }: { booking: ActiveBooking }) {
   const timeLeft = useCountdown(booking.scheduled_end);
   const isExpiringSoon = new Date(booking.scheduled_end).getTime() - Date.now() < 30 * 60 * 1000;
 
@@ -232,7 +232,7 @@ export default function DashboardPage() {
 
               {/* Active booking */}
               {activeBooking ? (
-                <ActiveBookingCard booking={activeBooking} token={token!} />
+                <ActiveBookingCard booking={activeBooking} />
               ) : (
                 <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '18px', padding: '40px', textAlign: 'center' }}>
                   <div style={{ fontSize: '40px', marginBottom: '12px' }}>🔒</div>

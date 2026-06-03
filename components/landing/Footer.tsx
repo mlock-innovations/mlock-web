@@ -54,9 +54,9 @@ export function Footer() {
           {/* Link columns */}
           {cols.map((col) => (
             <div key={col.heading}>
-              <h4 style={{ fontSize: '12px', fontWeight: 600, color: 'var(--black)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: '16px' }}>
+              <h3 style={{ fontSize: '12px', fontWeight: 600, color: 'var(--black)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: '16px' }}>
                 {col.heading}
-              </h4>
+              </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {col.links.map((l) => (
                   <Link
