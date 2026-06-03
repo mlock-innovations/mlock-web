@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/landing/Footer';
 
+
+
 interface ActiveBooking {
   id: string;
   invoice_number: string;
