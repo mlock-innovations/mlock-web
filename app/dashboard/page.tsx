@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/useAuth';
@@ -10,13 +10,15 @@ import { Footer } from '@/components/landing/Footer';
 
 interface ActiveBooking {
   id: string;
-  station_name: string;
-  locker_number: string;
-  size: string;
-  started_at: string;
-  expires_at: string;
+  invoice_number: string;
+  locker_id: string;
+  station_id: string;
   status: string;
-  access_token?: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  duration_minutes: number;
+  final_amount_paise: number;
+  payment_gateway: string;
 }
 
 interface WalletData {
@@ -25,11 +27,14 @@ interface WalletData {
 
 interface BookingSummary {
   id: string;
-  station_name: string;
-  size: string;
-  started_at: string;
-  total_amount: number;
+  invoice_number: string;
+  locker_id: string;
+  station_id: string;
   status: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  duration_minutes: number;
+  final_amount_paise: number;
 }
 
 function useCountdown(expiresAt: string) {
@@ -52,9 +57,31 @@ function useCountdown(expiresAt: string) {
   return timeLeft;
 }
 
+function useWebSocket(token: string | null, onMessage: (data: unknown) => void) {
+  useEffect(() => {
+    if (!token) return;
+    const wsUrl = `ws://localhost:3000/ws?token=${token}`;
+    const ws = new WebSocket(wsUrl);
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        onMessage(data);
+      } catch {
+        // ignore malformed messages
+      }
+    };
+    ws.onerror = () => {
+      // silently handle — WebSocket is enhancement only
+    };
+    return () => {
+      ws.close();
+    };
+  }, [token, onMessage]);
+}
+
 function ActiveBookingCard({ booking, token }: { booking: ActiveBooking; token: string }) {
-  const timeLeft = useCountdown(booking.expires_at);
-  const isExpiringSoon = new Date(booking.expires_at).getTime() - Date.now() < 30 * 60 * 1000;
+  const timeLeft = useCountdown(booking.scheduled_end);
+  const isExpiringSoon = new Date(booking.scheduled_end).getTime() - Date.now() < 30 * 60 * 1000;
 
   return (
     <div style={{ background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: '18px', overflow: 'hidden', boxShadow: '0 4px 24px rgba(0,0,0,0.06)' }}>
@@ -62,11 +89,11 @@ function ActiveBookingCard({ booking, token }: { booking: ActiveBooking; token: 
       <div style={{ background: 'var(--blue)', padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
           <div style={{ fontSize: '11px', fontWeight: 500, color: 'rgba(255,255,255,0.7)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '4px' }}>Active booking</div>
-          <div style={{ fontSize: '17px', fontWeight: 600, color: '#fff' }}>{booking.station_name}</div>
+          <div style={{ fontSize: '17px', fontWeight: 600, color: '#fff' }}>{booking.invoice_number}</div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)', marginBottom: '2px' }}>Locker</div>
-          <div style={{ fontSize: '20px', fontWeight: 700, color: '#fff', letterSpacing: '-0.3px' }}>{booking.locker_number}</div>
+          <div style={{ fontSize: '14px', fontWeight: 600, color: '#fff', letterSpacing: '-0.3px' }}>{booking.status}</div>
         </div>
       </div>
 
@@ -74,7 +101,7 @@ function ActiveBookingCard({ booking, token }: { booking: ActiveBooking; token: 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
           <div style={{ padding: '14px 16px', background: 'var(--gray-light)', borderRadius: '12px' }}>
             <div style={{ fontSize: '11px', color: 'var(--gray)', marginBottom: '4px', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Size</div>
-            <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--black)', textTransform: 'capitalize' }}>{booking.size}</div>
+            <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--black)', textTransform: 'capitalize' }}>{booking.duration_minutes}m</div>
           </div>
           <div style={{ padding: '14px 16px', background: isExpiringSoon ? 'rgba(229,72,77,0.06)' : 'var(--gray-light)', borderRadius: '12px', border: isExpiringSoon ? '1px solid rgba(229,72,77,0.2)' : '1px solid transparent' }}>
             <div style={{ fontSize: '11px', color: isExpiringSoon ? '#e5484d' : 'var(--gray)', marginBottom: '4px', letterSpacing: '0.04em', textTransform: 'uppercase' }}>Time left</div>
@@ -117,21 +144,20 @@ export default function DashboardPage() {
 
     const load = async () => {
       try {
-        const [bookingsRes, walletRes] = await Promise.allSettled([
-          api.get<{ success: boolean; data: ActiveBooking[] }>('/api/v1/bookings?status=active&limit=1', token),
-          api.get<{ success: boolean; data: WalletData }>('/api/v1/wallet', token),
+        const [bookingRes, walletRes, recentRes] = await Promise.allSettled([
+          api.get<{ success: boolean; data: ActiveBooking }>('/api/v1/bookings/active', token),
+          api.get<{ success: boolean; data: { balance_paise: number } }>('/api/v1/wallet/balance', token),
+          api.get<{ success: boolean; data: { bookings: BookingSummary[] } }>('/api/v1/bookings/history?limit=5&offset=0', token),
         ]);
 
-        if (bookingsRes.status === 'fulfilled' && bookingsRes.value?.data?.length > 0) {
-          setActiveBooking(bookingsRes.value.data[0]);
+        if (bookingRes.status === 'fulfilled' && bookingRes.value?.data) {
+          setActiveBooking(bookingRes.value.data);
         }
-        if (walletRes.status === 'fulfilled') {
-          setWallet(walletRes.value?.data || null);
+        if (walletRes.status === 'fulfilled' && walletRes.value?.data) {
+          setWallet({ balance: walletRes.value.data.balance_paise });
         }
-
-        const recentRes = await api.get<{ success: boolean; data: BookingSummary[] }>('/api/v1/bookings?limit=5', token);
-        if (recentRes?.data) {
-          setRecentBookings(recentRes.data.filter((b) => b.status !== 'active').slice(0, 4));
+        if (recentRes.status === 'fulfilled' && recentRes.value?.data?.bookings) {
+          setRecentBookings(recentRes.value.data.bookings.slice(0, 4));
         }
       } catch {
         // silently fail — show empty states
@@ -142,6 +168,23 @@ export default function DashboardPage() {
 
     load();
   }, [ready, token]);
+
+  const handleWsMessage = useCallback((data: unknown) => {
+    const msg = data as { type?: string };
+    if (
+      msg.type === 'booking_status_changed' ||
+      msg.type === 'booking_expiry_warning' ||
+      msg.type === 'booking_confirmed'
+    ) {
+      // Refresh active booking on relevant events
+      if (!token) return;
+      api.get<{ success: boolean; data: ActiveBooking }>('/api/v1/bookings/active', token)
+        .then(res => { if (res?.data) setActiveBooking(res.data); })
+        .catch(() => {});
+    }
+  }, [token]);
+
+  useWebSocket(token, handleWsMessage);
 
   const handleSignOut = () => {
     localStorage.removeItem('mlock_token');
@@ -213,11 +256,11 @@ export default function DashboardPage() {
                     {recentBookings.map((b) => (
                       <div key={b.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'center', padding: '14px 16px', background: '#fff' }}>
                         <div>
-                          <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--black)', marginBottom: '2px' }}>{b.station_name}</div>
-                          <div style={{ fontSize: '12px', color: 'var(--gray)', textTransform: 'capitalize' }}>{b.size} · {new Date(b.started_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>
+                          <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--black)', marginBottom: '2px' }}>{b.invoice_number}</div>
+                          <div style={{ fontSize: '12px', color: 'var(--gray)', textTransform: 'capitalize' }}>{b.duration_minutes}m · {new Date(b.scheduled_start).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--black)' }}>₹{(b.total_amount / 100).toFixed(0)}</div>
+                          <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--black)' }}>₹{(b.final_amount_paise / 100).toFixed(0)}</div>
                           <div style={{ fontSize: '11px', color: b.status === 'completed' ? '#30a46c' : 'var(--gray)', textTransform: 'capitalize' }}>{b.status}</div>
                         </div>
                       </div>
