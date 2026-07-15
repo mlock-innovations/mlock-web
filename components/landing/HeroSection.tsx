@@ -34,7 +34,7 @@ export function HeroSection() {
             </p>
 
             <div className="hero-fade-4" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '52px', flexWrap: 'wrap' }}>
-              <Link href="/booking" style={{ display: 'inline-block', background: '#0071e3', color: '#fff', fontSize: '15px', fontWeight: 500, padding: '12px 26px', borderRadius: '980px', textDecoration: 'none', boxShadow: '0 0 20px rgba(0,113,227,0.35)' }}>
+              <Link href="/dashboard" style={{ display: 'inline-block', background: '#0071e3', color: '#fff', fontSize: '15px', fontWeight: 500, padding: '12px 26px', borderRadius: '980px', textDecoration: 'none', boxShadow: '0 0 20px rgba(0,113,227,0.35)' }}>
                 Find a locker
               </Link>
               <a href="#how-it-works" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'rgba(255,255,255,0.75)', fontSize: '15px', textDecoration: 'none', border: '1px solid rgba(255,255,255,0.12)', padding: '12px 22px', borderRadius: '980px' }}>

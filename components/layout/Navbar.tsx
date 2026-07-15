@@ -49,7 +49,7 @@ export function Navbar() {
           <Link href="/auth/signin" style={{ fontSize: '13px', color: scrolled ? 'var(--black)' : 'rgba(255,255,255,0.7)', textDecoration: 'none', padding: '7px 14px', transition: 'color 0.2s' }}>
             Sign in
           </Link>
-          <Link href="/booking" style={{ fontSize: '13px', fontWeight: 500, color: '#fff', background: '#0071e3', padding: '7px 16px', borderRadius: '980px', textDecoration: 'none' }}>
+          <Link href="/dashboard" style={{ fontSize: '13px', fontWeight: 500, color: '#fff', background: '#0071e3', padding: '7px 16px', borderRadius: '980px', textDecoration: 'none' }}>
             Book a locker
           </Link>
         </div>

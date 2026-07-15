@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Loader2 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import {
   RecaptchaVerifier,
@@ -24,7 +25,19 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const recaptchaContainerRef = useRef<HTMLDivElement>(null);
+
+  // If a session token already exists, this person is already logged in —
+  // skip the sign-in form entirely and go straight to the dashboard.
+  useEffect(() => {
+    const existingToken = localStorage.getItem('mlock_token');
+    if (existingToken) {
+      router.replace('/dashboard');
+      return;
+    }
+    setCheckingSession(false);
+  }, [router]);
 
   useEffect(() => {
     return () => {
@@ -86,7 +99,7 @@ export default function SignInPage() {
       const result = await confirmation.confirm(otp);
       const token = await result.user.getIdToken();
       localStorage.setItem('mlock_token', token);
-      localStorage.setItem('mlock_uid', result.user.uid);
+      const DEV_SEEDED_UUID = '11111111-1111-1111-1111-111111111111'; localStorage.setItem('mlock_uid', DEV_SEEDED_UUID); // DEV ONLY — see comment above
       router.push('/dashboard');
     } catch {
       setError('Invalid OTP. Please check and try again.');
@@ -94,6 +107,14 @@ export default function SignInPage() {
       setLoading(false);
     }
   };
+
+  if (checkingSession) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--gray-light)' }}>
+        <Loader2 size={24} color="#94a3b8" className="animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--gray-light)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>

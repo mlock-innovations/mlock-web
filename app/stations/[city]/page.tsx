@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import type { StationsResponse, Station } from '@/lib/types';
+import type { StationsResponse, StationListItem } from '@/lib/types';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/landing/Footer';
 
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ city: str
   };
 }
 
-async function getStations(city: string): Promise<Station[]> {
+async function getStations(city: string): Promise<StationListItem[]> {
   try {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
     const res = await fetch(`${apiUrl}/api/v1/stations?city=${city}&status=active`, {
@@ -104,12 +104,11 @@ export default async function CityPage({ params }: { params: Promise<{ city: str
   );
 }
 
-function StationCard({ station, city }: { station: Station; city: string }) {
-  const totalAvailable = station.availability
-    ? (station.availability.small?.available || 0) +
-      (station.availability.medium?.available || 0) +
-      (station.availability.large?.available || 0)
-    : null;
+function StationCard({ station, city }: { station: StationListItem; city: string }) {
+  const hasCctv = station.amenities.some((a) => a.code === 'cctv');
+  const hasCovered = station.amenities.some((a) => a.code === 'covered');
+  const hasAccessible = station.amenities.some((a) => a.code === 'accessible');
+  const is24Hours = station.amenities.some((a) => a.code === '24_hours');
 
   const slug = station.slug || station.id;
 
@@ -122,7 +121,7 @@ function StationCard({ station, city }: { station: Station; city: string }) {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
             <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--black)', letterSpacing: '-0.2px' }}>{station.name}</h2>
-            {station.amenities?.open_24h && (
+            {is24Hours && (
               <span style={{ fontSize: '10px', fontWeight: 500, color: '#30a46c', background: 'rgba(48,164,108,0.1)', padding: '2px 8px', borderRadius: '980px' }}>24/7</span>
             )}
           </div>
@@ -130,26 +129,20 @@ function StationCard({ station, city }: { station: Station; city: string }) {
             {station.address_line1}{station.landmark ? ` · Near ${station.landmark}` : ''}
           </p>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {station.amenities?.cctv && <Tag>CCTV</Tag>}
-            {station.amenities?.covered && <Tag>Covered</Tag>}
-            {station.amenities?.accessible && <Tag>Accessible</Tag>}
+            {hasCctv && <Tag>CCTV</Tag>}
+            {hasCovered && <Tag>Covered</Tag>}
+            {hasAccessible && <Tag>Accessible</Tag>}
             {station.is_indoor && <Tag>Indoor</Tag>}
           </div>
         </div>
 
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-          {totalAvailable !== null ? (
-            <>
-              <div style={{ fontSize: '28px', fontWeight: 600, color: totalAvailable > 0 ? '#30a46c' : '#e5484d', letterSpacing: '-0.5px', fontFamily: 'var(--font-serif)' }}>
-                {totalAvailable}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--gray)', marginTop: '2px' }}>
-                {totalAvailable > 0 ? 'lockers free' : 'all occupied'}
-              </div>
-            </>
-          ) : (
-            <div style={{ fontSize: '13px', color: 'var(--gray)' }}>Check availability</div>
-          )}
+          <div style={{ fontSize: '28px', fontWeight: 600, color: station.available_count > 0 ? '#30a46c' : '#e5484d', letterSpacing: '-0.5px', fontFamily: 'var(--font-serif)' }}>
+            {station.available_count}
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--gray)', marginTop: '2px' }}>
+            {station.available_count > 0 ? 'lockers free' : 'all occupied'}
+          </div>
           <div style={{ marginTop: '12px', fontSize: '13px', fontWeight: 500, color: 'var(--blue)' }}>
             View details →
           </div>
