@@ -62,7 +62,7 @@ export function PricingSection() {
               </div>
 
               <Link
-                href="/booking"
+                href="/dashboard"
                 style={{
                   display: 'block',
                   textAlign: 'center',

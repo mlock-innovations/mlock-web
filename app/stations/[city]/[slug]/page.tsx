@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import type { StationResponse, Station } from '@/lib/types';
+import type { StationResponse, StationDetail } from '@/lib/types';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/landing/Footer';
 
@@ -10,7 +10,15 @@ const CITY_NAMES: Record<string, string> = {
   bangalore: 'Bangalore', chennai: 'Chennai', pune: 'Pune', hyderabad: 'Hyderabad',
 };
 
-async function getStation(slug: string): Promise<Station | null> {
+const AMENITY_LABELS: Record<string, { label: string; icon: string }> = {
+  cctv: { label: 'CCTV surveillance', icon: '📹' },
+  covered: { label: 'Covered area', icon: '🏠' },
+  accessible: { label: 'Accessible', icon: '♿' },
+  '24_hours': { label: 'Open 24 hours', icon: '🕐' },
+};
+const AMENITY_ORDER = ['cctv', 'covered', 'accessible', '24_hours'];
+
+async function getStation(slug: string): Promise<StationDetail | null> {
   try {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
     const res = await fetch(`${apiUrl}/api/v1/stations/${slug}`, { next: { revalidate: 60 } });
@@ -40,12 +48,14 @@ export default async function StationPage({ params }: { params: Promise<{ city: 
 
   if (!station) notFound();
 
-  const avail = station.availability;
+  const availSizes = station.availability?.sizes ?? [];
   const sizes = [
-    { label: 'Small', key: 'small', price: 20, dims: '30×30×45 cm', data: avail?.small },
-    { label: 'Medium', key: 'medium', price: 30, dims: '45×35×55 cm', data: avail?.medium },
-    { label: 'Large', key: 'large', price: 50, dims: '60×45×75 cm', data: avail?.large },
+    { label: 'Small', key: 'small', price: 20, dims: '30×30×45 cm', data: availSizes.find((s) => s.size === 'small') },
+    { label: 'Medium', key: 'medium', price: 30, dims: '45×35×55 cm', data: availSizes.find((s) => s.size === 'medium') },
+    { label: 'Large', key: 'large', price: 50, dims: '60×45×75 cm', data: availSizes.find((s) => s.size === 'large') },
   ];
+
+  const is24Hours = station.amenities.some((a) => a.code === '24_hours');
 
   return (
     <>
@@ -69,7 +79,7 @@ export default async function StationPage({ params }: { params: Promise<{ city: 
                   <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: 'clamp(24px, 3.5vw, 36px)', color: 'var(--black)', letterSpacing: '-0.3px', lineHeight: 1.1 }}>
                     {station.name}
                   </h1>
-                  {station.amenities?.open_24h && (
+                  {is24Hours && (
                     <span style={{ fontSize: '11px', fontWeight: 500, color: '#30a46c', background: 'rgba(48,164,108,0.1)', padding: '3px 10px', borderRadius: '980px', whiteSpace: 'nowrap' }}>Open 24/7</span>
                   )}
                 </div>
@@ -124,17 +134,13 @@ export default async function StationPage({ params }: { params: Promise<{ city: 
               <div style={{ marginBottom: '40px' }}>
                 <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--black)', marginBottom: '16px', letterSpacing: '-0.2px' }}>Amenities</h2>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
-                  {[
-                    { key: 'cctv', label: 'CCTV surveillance', icon: '📹' },
-                    { key: 'covered', label: 'Covered area', icon: '🏠' },
-                    { key: 'accessible', label: 'Accessible', icon: '♿' },
-                    { key: 'open_24h', label: 'Open 24 hours', icon: '🕐' },
-                  ].map((a) => {
-                    const active = station.amenities?.[a.key as keyof typeof station.amenities];
+                  {AMENITY_ORDER.map((code) => {
+                    const meta = AMENITY_LABELS[code];
+                    const active = station.amenities.some((a) => a.code === code);
                     return (
-                      <div key={a.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', background: active ? 'rgba(0,113,227,0.04)' : 'var(--gray-light)', borderRadius: '10px', border: active ? '1px solid rgba(0,113,227,0.12)' : '1px solid transparent', opacity: active ? 1 : 0.4 }}>
-                        <span style={{ fontSize: '16px' }}>{a.icon}</span>
-                        <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--black)' }}>{a.label}</span>
+                      <div key={code} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', background: active ? 'rgba(0,113,227,0.04)' : 'var(--gray-light)', borderRadius: '10px', border: active ? '1px solid rgba(0,113,227,0.12)' : '1px solid transparent', opacity: active ? 1 : 0.4 }}>
+                        <span style={{ fontSize: '16px' }}>{meta?.icon}</span>
+                        <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--black)' }}>{meta?.label}</span>
                       </div>
                     );
                   })}

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Loader2 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import {
   RecaptchaVerifier,
@@ -24,17 +25,23 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const recaptchaContainerRef = useRef<HTMLDivElement>(null);
 
+  // If a session token already exists, this person is already logged in —
+  // skip the sign-in form entirely and go straight to the dashboard.
   useEffect(() => {
-    return () => {
-      if (window.recaptchaVerifier) {
-        window.recaptchaVerifier.clear();
-      }
-    };
-  }, []);
+    const existingToken = localStorage.getItem('mlock_token');
+    if (existingToken) {
+      router.replace('/dashboard');
+      return;
+    }
+    setCheckingSession(false);
+  }, [router]);
 
-  const setupRecaptcha = () => {
+  useEffect(() => {
+    if (checkingSession) return;
+    // Initialise invisible reCAPTCHA once the container is mounted
     if (!window.recaptchaVerifier) {
       window.recaptchaVerifier = new RecaptchaVerifier(
         auth,
@@ -42,6 +49,16 @@ export default function SignInPage() {
         { size: 'invisible' }
       );
     }
+    return () => {
+      if (window.recaptchaVerifier) {
+        window.recaptchaVerifier.clear();
+        window.recaptchaVerifier = undefined as unknown as RecaptchaVerifier;
+      }
+    };
+  }, [checkingSession]);
+
+  const setupRecaptcha = () => {
+    // Already initialised in useEffect — nothing to do here
   };
 
   const handleSendOtp = async () => {
@@ -84,9 +101,18 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const result = await confirmation.confirm(otp);
-      const token = await result.user.getIdToken();
-      localStorage.setItem('mlock_token', token);
-      localStorage.setItem('mlock_uid', result.user.uid);
+      const idToken = await result.user.getIdToken();
+      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.mlock.in';
+      const loginRes = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      if (!loginRes.ok) {
+        throw new Error('Failed to create MLock session');
+      }
+      const loginData = await loginRes.json() as { data: { sessionToken: string } };
+      localStorage.setItem('mlock_token', loginData.data.sessionToken);
       router.push('/dashboard');
     } catch {
       setError('Invalid OTP. Please check and try again.');
@@ -94,6 +120,14 @@ export default function SignInPage() {
       setLoading(false);
     }
   };
+
+  if (checkingSession) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--gray-light)' }}>
+        <Loader2 size={24} color="#94a3b8" className="animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--gray-light)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
