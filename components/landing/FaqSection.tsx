@@ -30,7 +30,7 @@ export function FaqSection() {
             </h2>
             <p style={{ fontSize: '14px', color: 'var(--gray)', lineHeight: 1.6 }}>
               Still have questions?{' '}
-              <a href="mailto:support@mlock.in" style={{ color: 'var(--blue)', textDecoration: 'none' }}>Write to us</a>
+              <a href="mailto:support@mlock.in" style={{ color: 'var(--blue)', textDecoration: 'underline' }}>Write to us</a>
             </p>
           </div>
 
