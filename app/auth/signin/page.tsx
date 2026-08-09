@@ -40,14 +40,8 @@ export default function SignInPage() {
   }, [router]);
 
   useEffect(() => {
-    return () => {
-      if (window.recaptchaVerifier) {
-        window.recaptchaVerifier.clear();
-      }
-    };
-  }, []);
-
-  const setupRecaptcha = () => {
+    if (checkingSession) return;
+    // Initialise invisible reCAPTCHA once the container is mounted
     if (!window.recaptchaVerifier) {
       window.recaptchaVerifier = new RecaptchaVerifier(
         auth,
@@ -55,6 +49,16 @@ export default function SignInPage() {
         { size: 'invisible' }
       );
     }
+    return () => {
+      if (window.recaptchaVerifier) {
+        window.recaptchaVerifier.clear();
+        window.recaptchaVerifier = undefined as unknown as RecaptchaVerifier;
+      }
+    };
+  }, [checkingSession]);
+
+  const setupRecaptcha = () => {
+    // Already initialised in useEffect — nothing to do here
   };
 
   const handleSendOtp = async () => {
@@ -97,9 +101,18 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const result = await confirmation.confirm(otp);
-      const token = await result.user.getIdToken();
-      localStorage.setItem('mlock_token', token);
-      const DEV_SEEDED_UUID = '11111111-1111-1111-1111-111111111111'; localStorage.setItem('mlock_uid', DEV_SEEDED_UUID); // DEV ONLY — see comment above
+      const idToken = await result.user.getIdToken();
+      const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.mlock.in';
+      const loginRes = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      if (!loginRes.ok) {
+        throw new Error('Failed to create MLock session');
+      }
+      const loginData = await loginRes.json() as { data: { sessionToken: string } };
+      localStorage.setItem('mlock_token', loginData.data.sessionToken);
       router.push('/dashboard');
     } catch {
       setError('Invalid OTP. Please check and try again.');
