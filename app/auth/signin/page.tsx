@@ -114,7 +114,7 @@ export default function SignInPage() {
       const loginData = await loginRes.json() as { data: { sessionToken: string } };
       localStorage.setItem('mlock_token', loginData.data.sessionToken);
       router.push('/dashboard');
-    } catch {
+    } catch (err) {
       setError('Invalid OTP. Please check and try again.');
     } finally {
       setLoading(false);
