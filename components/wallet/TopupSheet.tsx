@@ -102,7 +102,10 @@ export function TopupSheet({
         handler: () => {
           setIsProcessing(false);
           onOpenChange(false);
-          setTimeout(onSuccess, 3000);
+          // Call immediately in case webhook already processed, then again
+          // after 6 seconds as a safety net for slow webhook delivery.
+          onSuccess();
+          setTimeout(onSuccess, 6000);
         },
         modal: {
           ondismiss: () => setIsProcessing(false),
