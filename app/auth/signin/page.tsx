@@ -111,8 +111,9 @@ export default function SignInPage() {
       if (!loginRes.ok) {
         throw new Error('Failed to create MLock session');
       }
-      const loginData = await loginRes.json() as { data: { sessionToken: string } };
+      const loginData = await loginRes.json() as { data: { sessionToken: string; user: { userId: string } } };
       localStorage.setItem('mlock_token', loginData.data.sessionToken);
+      localStorage.setItem('mlock_uid', loginData.data.user.userId);
       router.push('/dashboard');
     } catch (err) {
       setError('Invalid OTP. Please check and try again.');
