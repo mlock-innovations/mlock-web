@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 const MAX_WALLET_PAISE = 200000;
 const MIN_TOPUP_PAISE = 5000;
 const PRESET_AMOUNTS = [50, 100, 200, 500];
-const RAZORPAY_KEY_ID = 'rzp_test_Sxwunv6dR0TAWD';
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 interface RazorpayResponse {
   razorpay_payment_id: string;

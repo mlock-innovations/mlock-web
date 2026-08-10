@@ -20,7 +20,7 @@ interface BookingHistoryItem {
 }
 interface HistoryResponse { data: { bookings: BookingHistoryItem[]; limit: number; offset: number } }
 
-const RAZORPAY_KEY_ID = 'rzp_test_Sxwunv6dR0TAWD';
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? '';
 
 interface RazorpayResponse {
   razorpay_payment_id: string;
