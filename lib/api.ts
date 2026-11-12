@@ -1,74 +1,16 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.mlock.in';
+import { notifySessionRejected } from './auth/session-events';
+import { createApi } from './create-api';
+import { API_BASE_URL } from './env';
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public data?: unknown
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+export { ApiError } from './api-error';
 
-async function request<T>(
-  path: string,
-  options: RequestInit & { token?: string } = {}
-): Promise<T> {
-  const { token, ...fetchOptions } = options;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(fetchOptions.headers as Record<string, string>),
-  };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...fetchOptions,
-    headers,
-  });
-
-  if (!response.ok) {
-    let errorData: unknown;
-    try {
-      errorData = await response.json();
-    } catch {
-      errorData = null;
-    }
-    const message =
-      (errorData as { message?: string })?.message ||
-      `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, message, errorData);
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return response.json();
-}
-
-export const api = {
-  get: <T>(path: string, token?: string) =>
-    request<T>(path, { method: 'GET', token }),
-
-  post: <T>(path: string, body: unknown, token?: string) =>
-    request<T>(path, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      token,
-    }),
-
-  patch: <T>(path: string, body: unknown, token?: string) =>
-    request<T>(path, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-      token,
-    }),
-
-  delete: <T>(path: string, token?: string) =>
-    request<T>(path, { method: 'DELETE', token }),
-};
+// `fetch` is wrapped in an arrow function on purpose. A bare `fetch` stored in a variable and called
+// later can fail in browsers with "Illegal invocation".
+export const api = createApi({
+  baseUrl: API_BASE_URL,
+  fetchImpl: (url, init) => fetch(url, init),
+  // A 401 on a request that carried a session token means that session is over. The auth provider listens.
+  onAuthFailure: ({ token }) => {
+    notifySessionRejected({ token });
+  },
+});
