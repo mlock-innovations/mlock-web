@@ -1,283 +1,239 @@
 'use client';
 
-import { Suspense, useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Lock, Clock, Smartphone, Info, ArrowRight, Loader2, Moon } from 'lucide-react';
-import { useAuth } from '@/lib/useAuth';
-import { api } from '@/lib/api';
+import { Suspense, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { IoAlertCircleOutline, IoInformationCircleOutline, IoLockClosed } from 'react-icons/io5';
+import { CouponSection } from '@/components/booking-flow/duration/CouponSection';
+import { DurationFooter } from '@/components/booking-flow/duration/DurationFooter';
+import { DurationSection } from '@/components/booking-flow/duration/DurationSection';
+import { DurationStateMessage } from '@/components/booking-flow/duration/DurationStateMessage';
+import { LockerStrip } from '@/components/booking-flow/duration/LockerStrip';
+import { OrderSummary } from '@/components/booking-flow/duration/OrderSummary';
+import { PhoneRow } from '@/components/booking-flow/duration/PhoneRow';
+import { FlowHeader } from '@/components/booking-flow/FlowHeader';
+import { durationView } from '@/lib/booking-flow/duration/duration-view';
+import { lockerLabel } from '@/lib/booking-flow/duration/locker-label';
+import { sizeAccent } from '@/lib/booking-flow/duration/size-accent';
+import { readHasPhone } from '@/lib/booking-flow/has-phone';
+import { paymentHref } from '@/lib/booking-flow/payment-route';
+import { readSelection } from '@/lib/booking-flow/selection';
+import type { LockerSelection } from '@/lib/booking-flow/selection';
+import { formatPaise } from '@/lib/money-flow/format-paise';
+import {
+  couponForBooking,
+  couponState,
+  couponToApply,
+  normalizeCouponInput,
+} from '@/lib/money-flow/pricing/coupon';
+import {
+  generateDurationOptions,
+  latestEndLabel,
+  maxBookableMinutes,
+  parseOperatingHours,
+} from '@/lib/money-flow/pricing/duration-options';
+import type { DurationLimits } from '@/lib/money-flow/pricing/types';
+import { useDurationLimits } from '@/lib/money-flow/pricing/use-duration-limits';
+import { usePriceEstimate } from '@/lib/money-flow/pricing/use-price-estimate';
+import type { StationDetail } from '@/lib/stations/types';
+import { useStationDetail } from '@/lib/stations/use-station-detail';
+import { useNow } from '@/lib/use-now';
 
-const SIZE_COLOR: Record<string, string> = { small: '#2563eb', medium: '#16a34a', large: '#c2410c' };
-const QUICK_PICKS = [60, 120, 240, 480];
+const CLOCK_REFRESH_MS = 60_000;
 
-interface PriceEstimate {
-  locker_size: string;
-  duration_minutes: number;
-  base_amount_paise: number;
-  subtotal_paise: number;
-  coupon_discount_paise: number;
-  total_paise: number;
-}
-interface EstimateResponse { data: PriceEstimate }
-
-interface StationHoursOnly {
-  name: string;
-  operating_hours: Record<string, { open: string; close: string }>;
-}
-interface StationHoursResponse { data: StationHoursOnly }
-
-const DAYS_BY_JS_INDEX = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-
-function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toFixed(0)}`;
-}
-
-function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (m === 0) return `${h} hr${h > 1 ? 's' : ''}`;
-  return `${h}.5 hrs`;
-}
-
-function getMaxMinutesUntilClose(hours: Record<string, { open: string; close: string }> | undefined): number {
-  if (!hours) return 1440;
-  const now = new Date();
-  const today = hours[DAYS_BY_JS_INDEX[now.getDay()]];
-  if (!today) return 0;
-  const [closeH, closeM] = today.close.split(':').map(Number);
-  const closeMins = closeH * 60 + closeM;
-  const currentMins = now.getHours() * 60 + now.getMinutes();
-  if (closeMins === 23 * 60 + 59) return 1440;
-  const remainingMins = closeMins - currentMins;
-  return Math.max(0, remainingMins);
+interface DurationContentProps {
+  selection: LockerSelection;
+  hasPhone: boolean;
+  station: StationDetail;
+  limits: DurationLimits;
 }
 
-function generateDurationOptions(maxMinutes: number): number[] {
-  const options: number[] = [];
-  for (let m = 30; m <= maxMinutes; m += 30) options.push(m);
-  return options;
-}
-
-function DurationPricingInner() {
+function DurationContent({ selection, hasPhone, station, limits }: DurationContentProps) {
   const router = useRouter();
-  const params = useSearchParams();
-  const { token, ready } = useAuth();
+  const { t } = useTranslation();
+  const nowMs = useNow(true, CLOCK_REFRESH_MS);
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
 
-  const stationId = params.get('stationId') ?? '';
-  const lockerId = params.get('lockerId') ?? '';
-  const lockerNumber = params.get('lockerNumber') ?? '';
-  const size = (params.get('size') ?? 'medium') as 'small' | 'medium' | 'large';
-  const displayName = size.charAt(0).toUpperCase() + size.slice(1);
-  const accentColor = SIZE_COLOR[size];
+  // The lengths on offer: from the server's shortest booking up to the smaller of its longest booking and the
+  // time left before the latest end time today (closing time minus the server's spare-time rule).
+  const hours = useMemo(() => parseOperatingHours(station.operatingHours), [station.operatingHours]);
+  const maxMinutes = maxBookableMinutes(hours, now);
+  const latestEnd = latestEndLabel(hours, now);
+  const options = useMemo(
+    () => generateDurationOptions(limits.minMinutes, Math.min(maxMinutes, limits.maxMinutes)),
+    [limits.minMinutes, limits.maxMinutes, maxMinutes],
+  );
 
-  const { data: station, isLoading: loadingStation } = useQuery({
-    queryKey: ['station-hours', stationId],
-    queryFn: async () => (await api.get<StationHoursResponse>(`/api/v1/stations/${stationId}`, token!)).data,
-    enabled: ready && !!token && !!stationId,
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCode, setAppliedCode] = useState<string | null>(null);
+
+  const view = durationView(options, chosen, dragging);
+  const price = usePriceEstimate({
+    stationId: selection.stationId,
+    lockerSize: selection.lockerSize,
+    durationMinutes: view.selected,
+    couponCode: appliedCode,
   });
 
-  const maxMinutes = getMaxMinutesUntilClose(station?.operating_hours);
-  const durationOptions = useMemo(() => generateDurationOptions(maxMinutes), [maxMinutes]);
-  const defaultDuration = durationOptions.includes(60) ? 60 : (durationOptions[0] ?? 30);
+  const estimate = price.data?.estimate;
+  const rejection = price.data?.rejectedCoupon ?? null;
+  const cState = couponState({ appliedCode, estimate, isFetching: price.isFetching });
+  const accent = sizeAccent(selection.lockerSize);
+  const label = lockerLabel(selection, t);
 
-  // Two-state split, matching mobile exactly: sliderMinutes updates live
-  // as the thumb moves (visual only, no API call). minutes is the
-  // COMMITTED value — only updates on release (mouseup/touchend) or a
-  // quick-pick click — and is the only thing the price query depends on.
-  // Without this split, dragging fires a fresh estimate call per pixel.
-  const [sliderMinutes, setSliderMinutes] = useState(defaultDuration);
-  const [minutes, setMinutes] = useState(defaultDuration);
-  const [hasPhone, setHasPhone] = useState(false);
+  // A refused coupon shows the server's words. A coupon the server answered without using, and without saying
+  // why, still gets a plain note, so a person is never left wondering why no discount appeared.
+  let couponError: string | null = null;
+  if (cState === 'unconfirmed' && estimate !== undefined) {
+    couponError = rejection !== null && rejection.code === appliedCode ? rejection.message : t('duration.couponNotApplied');
+  }
 
-  useEffect(() => {
-    if (!station) return;
-    if (!durationOptions.includes(minutes)) {
-      const corrected = durationOptions.includes(60) ? 60 : (durationOptions[0] ?? 30);
-      setMinutes(corrected);
-      setSliderMinutes(corrected);
+  const canProceed = estimate !== undefined && view.selected !== null && !view.uncommitted && !price.isFetching;
+
+  const commit = (minutes: number): void => {
+    setChosen(minutes);
+    setDragging(null);
+  };
+
+  const applyCoupon = (): void => {
+    const code = couponToApply(couponInput);
+    if (code === null) return;
+    if (code === appliedCode) {
+      void price.refetch();
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [station, durationOptions]);
+    setAppliedCode(code);
+  };
 
-  const { data: estimate, isLoading: loadingEstimate, isError: estimateError } = useQuery({
-    queryKey: ['estimate', stationId, size, minutes],
-    queryFn: async () => (await api.get<EstimateResponse>(
-      `/api/v1/bookings/estimate?locker_size=${size}&station_id=${stationId}&duration_minutes=${minutes}`, token!
-    )).data,
-    enabled: ready && !!token && !!stationId && durationOptions.length > 0,
-    staleTime: 0,
-  });
-
-  const endTime = new Date(Date.now() + sliderMinutes * 60000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-  const filteredQuickPicks = QUICK_PICKS.filter((m) => durationOptions.includes(m));
-
-  const commitSlider = () => setMinutes(sliderMinutes);
-
-  const handleProceed = () => {
-    if (!estimate) return;
+  const proceed = (): void => {
+    if (!canProceed || view.selected === null) return;
     router.push(
-      `/booking/payment?stationId=${stationId}&lockerId=${lockerId}&lockerNumber=${lockerNumber}&size=${size}&minutes=${minutes}&totalPaise=${estimate.total_paise}&hasPhone=${hasPhone}`
+      paymentHref({
+        selection,
+        durationMinutes: view.selected,
+        hasPhone,
+        couponCode: couponForBooking(cState, appliedCode),
+      }),
     );
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
-      <div style={{ background: '#fff', borderBottom: '1px solid #f1f5f9', padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 10 }}>
-        <button onClick={() => router.back()} style={{ width: 36, height: 36, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <ArrowLeft size={20} color="#0f172a" />
-        </button>
-        <p style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Proceed</p>
-      </div>
-
-      <div style={{ maxWidth: 640, margin: '0 auto', padding: '20px', paddingBottom: 110 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, background: '#fff', borderRadius: 18, padding: 16, marginBottom: 24, border: '1px solid #f1f5f9', boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
-          <div style={{ width: 44, height: 44, borderRadius: 12, background: accentColor, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Lock size={20} color="#fff" />
-          </div>
-          <div style={{ flex: 1 }}>
-            <p style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>Locker {lockerNumber}</p>
-            <p style={{ fontSize: 12, fontWeight: 600, color: accentColor, marginTop: 2 }}>{displayName}</p>
-          </div>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 5, border: `1px solid ${accentColor}`, background: `${accentColor}15`, color: accentColor, fontSize: 11, fontWeight: 700, padding: '5px 10px', borderRadius: 20 }}>
-            <span style={{ width: 6, height: 6, borderRadius: 3, background: accentColor }} /> Available
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-          <p style={{ fontSize: 15, fontWeight: 700, color: '#0f172a' }}>Select Duration</p>
-          {maxMinutes < 1440 && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 4, background: '#fef9c3', color: '#854d0e', fontSize: 11, fontWeight: 700, padding: '4px 8px', borderRadius: 12 }}>
-              <Clock size={11} /> Closes in {Math.floor(maxMinutes / 60)}h {maxMinutes % 60 > 0 ? `${maxMinutes % 60}m` : ''}
-            </span>
-          )}
-        </div>
-
-        {!loadingStation && durationOptions.length === 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 18, padding: 20, marginBottom: 20 }}>
-            <Moon size={20} color="#64748b" />
-            <span style={{ fontSize: 13, color: '#64748b', fontWeight: 600 }}>Station is closing soon. No booking slots available.</span>
-          </div>
-        ) : (
-          <div style={{ background: '#fff', borderRadius: 18, padding: 18, border: '1px solid #f1f5f9', boxShadow: '0 1px 4px rgba(0,0,0,0.04)', marginBottom: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
-              <span style={{ fontSize: 32, fontWeight: 900, color: accentColor, letterSpacing: '-1px' }}>{formatDuration(sliderMinutes)}</span>
-              <span style={{ fontSize: 13, color: '#94a3b8', fontWeight: 500 }}>Until {endTime}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(durationOptions.length - 1, 0)}
-              step={1}
-              value={Math.max(durationOptions.indexOf(sliderMinutes), 0)}
-              onChange={(e) => {
-                const mins = durationOptions[Number(e.target.value)];
-                if (mins) setSliderMinutes(mins);
-              }}
-              onMouseUp={commitSlider}
-              onTouchEnd={commitSlider}
-              onKeyUp={commitSlider}
-              style={{ width: '100%', accentColor, marginBottom: 4 }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-              <span style={{ fontSize: 11, color: '#94a3b8' }}>30 min</span>
-              <span style={{ fontSize: 11, color: '#94a3b8' }}>{formatDuration(durationOptions[durationOptions.length - 1] ?? 30)}</span>
-            </div>
-            {filteredQuickPicks.length > 0 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {filteredQuickPicks.map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => { setSliderMinutes(m); setMinutes(m); }}
-                    style={{ padding: '7px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600, border: `1.5px solid ${minutes === m ? accentColor : '#e2e8f0'}`, background: minutes === m ? accentColor : '#f8fafc', color: minutes === m ? '#fff' : '#64748b' }}
-                  >
-                    {formatDuration(m)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+    <div className="flex min-h-full flex-1 flex-col bg-white">
+      <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col">
+        <FlowHeader title={t('stationDetail.proceedToDuration')} onBack={() => router.back()} />
+        <LockerStrip lockerNumber={selection.lockerNumber} label={label} accent={accent} />
+        <DurationSection
+          options={options}
+          view={view}
+          latestEnd={latestEnd}
+          minMinutes={limits.minMinutes}
+          accent={accent}
+          now={now}
+          onMove={setDragging}
+          onCommit={commit}
+        />
+        <PhoneRow hasPhone={hasPhone} />
+        <CouponSection
+          state={cState}
+          appliedCode={appliedCode}
+          input={couponInput}
+          error={couponError}
+          onInput={(text) => {
+            setCouponInput(normalizeCouponInput(text));
+            // Typing a new code after a refused one clears the refused one, so the plain price comes back.
+            if (cState === 'unconfirmed') setAppliedCode(null);
+          }}
+          onApply={applyCoupon}
+          onRemove={() => {
+            setAppliedCode(null);
+            setCouponInput('');
+          }}
+        />
+        {view.selected !== null && (
+          <OrderSummary
+            status={estimate !== undefined ? { kind: 'ready', estimate } : price.isError ? { kind: 'error' } : { kind: 'loading' }}
+            lockerLabel={label}
+            minutes={view.selected}
+            accent={accent}
+            onRetry={() => {
+              void price.refetch();
+            }}
+          />
         )}
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fff', borderRadius: 18, padding: 16, border: '1px solid #f1f5f9', boxShadow: '0 1px 4px rgba(0,0,0,0.04)', marginBottom: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ width: 40, height: 40, borderRadius: 12, background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Smartphone size={20} color="#2563eb" />
-            </div>
-            <div>
-              <p style={{ fontSize: 14, fontWeight: 700, color: '#0f172a' }}>Storing a phone?</p>
-              <p style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Requires min. ₹100 wallet balance</p>
-            </div>
-          </div>
-          <button
-            onClick={() => setHasPhone(!hasPhone)}
-            style={{ width: 44, height: 26, borderRadius: 13, background: hasPhone ? '#2563eb' : '#e2e8f0', border: 'none', position: 'relative', flexShrink: 0, transition: 'background 0.15s' }}
-          >
-            <span style={{ position: 'absolute', top: 3, left: hasPhone ? 21 : 3, width: 20, height: 20, borderRadius: 10, background: '#fff', transition: 'left 0.15s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-          </button>
+        <div className="flex items-start gap-2 border-t border-slate-100 px-5 py-3.5">
+          <IoInformationCircleOutline size={15} color="#94a3b8" aria-hidden="true" className="mt-px shrink-0" />
+          <p className="flex-1 text-[11.5px] leading-[17px] text-slate-400">{t('duration.infoNote')}</p>
         </div>
-
-        <p style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Order Summary</p>
-        <div style={{ background: '#fff', borderRadius: 18, padding: 18, border: '1px solid #f1f5f9', boxShadow: '0 1px 4px rgba(0,0,0,0.04)', marginBottom: 20 }}>
-          {loadingEstimate ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '20px 0' }}>
-              <Loader2 size={16} color="#94a3b8" className="animate-spin" />
-              <span style={{ fontSize: 13, color: '#94a3b8' }}>Calculating price...</span>
-            </div>
-          ) : estimateError || !estimate ? (
-            <div style={{ textAlign: 'center', padding: '20px 0', fontSize: 13, color: '#dc2626', fontWeight: 600 }}>
-              {durationOptions.length === 0 ? 'No slots available.' : 'Could not calculate price. Try a different duration.'}
-            </div>
-          ) : (
-            <>
-              {[
-                ['Locker size', displayName],
-                ['Duration', formatDuration(minutes)],
-                ['Base amount', formatPaise(estimate.base_amount_paise)],
-                ...(estimate.coupon_discount_paise > 0 ? [['Discount', `-${formatPaise(estimate.coupon_discount_paise)}`]] : []),
-              ].map(([label, value]) => (
-                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0' }}>
-                  <span style={{ fontSize: 14, color: '#64748b' }}>{label}</span>
-                  <span style={{ fontSize: 14, fontWeight: 600, color: '#0f172a' }}>{value}</span>
-                </div>
-              ))}
-              <div style={{ height: 1, background: '#f1f5f9', margin: '6px 0' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6 }}>
-                <span style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Pay Now</span>
-                <span style={{ fontSize: 24, fontWeight: 900, color: accentColor }}>{formatPaise(estimate.total_paise)}</span>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
-          <Info size={16} color="#64748b" style={{ flexShrink: 0, marginTop: 1 }} />
-          <span style={{ fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>You can extend your booking later if needed. The locker releases automatically when time expires.</span>
-        </div>
-      </div>
-
-      <div className="bottom-[72px] md:bottom-0 md:pl-[260px]" style={{ position: 'fixed', left: 0, right: 0, background: '#fff', padding: '16px 20px', paddingBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid #f1f5f9', boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
-        <div>
-          <p style={{ fontSize: 24, fontWeight: 900, color: accentColor }}>{estimate ? formatPaise(estimate.total_paise) : '—'}</p>
-          <p style={{ fontSize: 12, color: '#94a3b8' }}>for {formatDuration(minutes)}</p>
-        </div>
-        <button
-          onClick={handleProceed}
-          disabled={!estimate}
-          className="hover:bg-[#1e293b] transition-colors active:scale-[0.98]"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, background: estimate ? '#0f172a' : '#94a3b8', color: '#fff', fontWeight: 700, fontSize: 15, padding: '14px 24px', borderRadius: 16, border: 'none' }}
-        >
-          Proceed <ArrowRight size={16} />
-        </button>
+        <DurationFooter
+          amount={estimate !== undefined ? formatPaise(estimate.totalPaise) : null}
+          minutes={view.selected}
+          accent={accent}
+          disabled={!canProceed}
+          onProceed={proceed}
+        />
       </div>
     </div>
   );
 }
 
-export default function DurationPricingPage() {
+function DurationGate() {
+  const router = useRouter();
+  const { t } = useTranslation();
+  const params = useSearchParams();
+  const selection = readSelection((key) => params.get(key));
+  const hasPhone = readHasPhone((key) => params.get(key));
+  const stationQuery = useStationDetail(selection?.stationId ?? '');
+  const limitsQuery = useDurationLimits(selection?.stationId ?? '', selection?.lockerSize ?? '');
+  const goBack = (): void => router.back();
+
+  if (selection === null || hasPhone === null) {
+    return (
+      <DurationStateMessage
+        icon={IoAlertCircleOutline}
+        iconColor="#94a3b8"
+        text={t('duration.invalidLink')}
+        onBack={goBack}
+      />
+    );
+  }
+
+  const station = stationQuery.data;
+  const limits = limitsQuery.data;
+  if (station === undefined || limits === undefined) {
+    if (stationQuery.isError || limitsQuery.isError) {
+      return (
+        <DurationStateMessage
+          icon={IoAlertCircleOutline}
+          iconColor="#94a3b8"
+          text={t('duration.loadError')}
+          onRetry={() => {
+            if (stationQuery.isError) void stationQuery.refetch();
+            if (limitsQuery.isError) void limitsQuery.refetch();
+          }}
+          onBack={goBack}
+        />
+      );
+    }
+    return <DurationStateMessage icon={IoLockClosed} iconColor="#22c55e" text={t('common.loading')} loading onBack={goBack} />;
+  }
+
   return (
-    <Suspense fallback={<div style={{ minHeight: '100vh' }} />}>
-      <DurationPricingInner />
+    <DurationContent
+      key={`${selection.lockerId}:${selection.lockerSize}`}
+      selection={selection}
+      hasPhone={hasPhone}
+      station={station}
+      limits={limits}
+    />
+  );
+}
+
+export default function DurationPage() {
+  return (
+    <Suspense fallback={<div className="min-h-full flex-1 bg-white" />}>
+      <DurationGate />
     </Suspense>
   );
 }
