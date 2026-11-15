@@ -166,7 +166,7 @@ export default function HomePage() {
             <Navigation size={19} color="#0f172a" />
           </button>
 
-          <div className="bottom-24 md:bottom-2" style={{ position: 'absolute', left: 0, right: 0, zIndex: 10 }}>
+          <div className="bottom-3 md:bottom-2" style={{ position: 'absolute', left: 0, right: 0, zIndex: 10 }}>
             <StationCarousel
               ref={carouselRef}
               stations={filteredStations}
@@ -181,7 +181,7 @@ export default function HomePage() {
       )}
 
       {!searchFocused && !isLoading && filteredStations.length === 0 && (
-        <div className="bottom-24 md:bottom-4" style={{ position: 'absolute', left: 16, right: 16, zIndex: 10, textAlign: 'center' }}>
+        <div className="bottom-4 md:bottom-4" style={{ position: 'absolute', left: 16, right: 16, zIndex: 10, textAlign: 'center' }}>
           <span style={{ background: '#fff', fontSize: 13, fontWeight: 600, color: '#64748b', padding: '10px 16px', borderRadius: 16, boxShadow: '0 2px 10px rgba(0,0,0,0.08)', display: 'inline-block' }}>
             No stations found within {filter.radiusKm} km
           </span>

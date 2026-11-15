@@ -1,5 +1,6 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
+import { API_BASE_URL } from './env';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -16,7 +17,7 @@ export const auth = getAuth(app);
 // Disable reCAPTCHA verification in development and pre-stage/staging so test phone numbers work.
 // Cannot use NODE_ENV here because Next.js sets NODE_ENV=production for ALL non-dev builds,
 // including pre-stage and staging. We use the API URL instead.
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
+const apiUrl = API_BASE_URL;
 if (
   process.env.NODE_ENV === 'development' ||
   apiUrl.includes('pre-stage') ||

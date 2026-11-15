@@ -1,25 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import { useAuthState } from './auth/auth-context';
 
+/**
+ * What the signed-in pages use. `ready` is true only when there is a session, so pages can hold back
+ * until it is. When nobody is signed in, whether from the start or because the session ended while the
+ * page was open, the person is sent to the sign-in page.
+ */
 export function useAuth() {
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const { status, token, userId } = useAuthState();
 
   useEffect(() => {
-    const t = localStorage.getItem('mlock_token');
-    const uid = localStorage.getItem('mlock_uid');
-    if (!t) {
+    if (status === 'signedOut') {
       router.replace('/auth/signin');
-      return;
     }
-    setToken(t);
-    setUserId(uid);
-    setReady(true);
-  }, [router]);
+  }, [status, router]);
 
-  return { token, userId, ready };
+  return { token, userId, ready: status === 'signedIn' };
 }
