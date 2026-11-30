@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import type { StationsResponse, StationListItem } from '@/lib/types';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/landing/Footer';
+import { API_BASE_URL } from '@/lib/env';
 
 const KNOWN_CITIES = ['indore', 'mumbai', 'delhi', 'bangalore', 'chennai', 'pune', 'hyderabad'];
 
@@ -32,8 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ city: str
 
 async function getStations(city: string): Promise<StationListItem[]> {
   try {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    const res = await fetch(`${apiUrl}/api/v1/stations?city=${city}&status=active`, {
+    const res = await fetch(`${API_BASE_URL}/api/v1/stations?city=${city}&status=active`, {
       next: { revalidate: 300 },
     });
     if (!res.ok) return [];

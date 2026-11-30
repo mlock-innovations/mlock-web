@@ -1,303 +1,281 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Lock, Clock, Wallet, CreditCard, ShieldCheck, IndianRupee, Loader2 } from 'lucide-react';
-import { useAuth } from '@/lib/useAuth';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { IoAlertCircleOutline, IoShieldCheckmarkOutline } from 'react-icons/io5';
+import { PaymentFooter } from '@/components/booking-flow/payment/PaymentFooter';
+import { MethodSection } from '@/components/booking-flow/payment/MethodSection';
+import { PaymentStateMessage } from '@/components/booking-flow/payment/PaymentStateMessage';
+import { PaymentSummary } from '@/components/booking-flow/payment/PaymentSummary';
+import type { TotalStatus } from '@/components/booking-flow/payment/PaymentSummary';
+import { PhoneBalanceNote } from '@/components/booking-flow/payment/PhoneBalanceNote';
+import { FlowHeader } from '@/components/booking-flow/FlowHeader';
+import { useAppDialog } from '@/components/dialogs/AppDialog';
+import { confirmedHref } from '@/lib/booking-flow/confirmed-route';
+import { lockerLabel } from '@/lib/booking-flow/duration/locker-label';
+import { sizeAccent } from '@/lib/booking-flow/duration/size-accent';
+import { bookingFailedNotice } from '@/lib/booking-flow/payment/booking-failed-notice';
+import { attemptSignature, createAttemptKeeper } from '@/lib/booking-flow/payment/idempotency';
+import { checkBeforePay, phoneNote, walletRow } from '@/lib/booking-flow/payment/payment-check';
+import { isLockerTaken } from '@/lib/booking-flow/payment/locker-taken';
+import { notPaidNotice } from '@/lib/booking-flow/payment/not-paid-notice';
+import type { PayOutcome } from '@/lib/booking-flow/payment/pay-for-booking';
+import { payForBooking } from '@/lib/booking-flow/payment/pay-for-booking';
+import { readPaymentHandoff } from '@/lib/booking-flow/payment/read-handoff';
+import type { PaymentHandoff } from '@/lib/booking-flow/payment-route';
 import { api } from '@/lib/api';
+import { formatPaise } from '@/lib/money-flow/format-paise';
+import { refreshMoneyQueries } from '@/lib/money-flow/query-keys';
+import { usePriceEstimate } from '@/lib/money-flow/pricing/use-price-estimate';
+import type { PaymentMethod } from '@/lib/money-flow/types';
+import { useWalletBalance } from '@/lib/money-flow/wallet/use-wallet-balance';
+import { createCheckout, prepareCheckout } from '@/lib/payments/razorpay-checkout';
+import { requireToken } from '@/lib/require-token';
+import { settledData } from '@/lib/settled-data';
+import { STATION_QUERY_KEYS } from '@/lib/stations/query-keys';
+import { useAuth } from '@/lib/useAuth';
 
-const SIZE_COLOR: Record<string, string> = { small: '#2563eb', medium: '#16a34a', large: '#c2410c' };
-const RAZORPAY_KEY_ID = 'rzp_test_Sxwunv6dR0TAWD';
-const PHONE_MIN_BALANCE_PAISE = 10000; // ₹100
+const RAZORPAY_KEY_ID = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ?? '';
+const checkout = createCheckout(RAZORPAY_KEY_ID);
 
-interface WalletBalanceResponse { data: { balance_paise: number; is_locked: boolean } }
-
-interface BookingResponseData {
-  booking_id: string;
-  invoice_number: string;
-  status: string;
-  razorpay_order_id: string | null;
-  final_amount_paise: number;
-}
-interface BookingResponse { data: BookingResponseData }
-
-interface RazorpayResponse {
-  razorpay_payment_id: string;
-  razorpay_order_id: string;
-  razorpay_signature: string;
-}
-interface RazorpayOptions {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  handler: (response: RazorpayResponse) => void;
-  theme?: { color?: string };
-  modal?: { ondismiss?: () => void };
-}
-interface RazorpayInstance { open: () => void }
-declare global {
-  interface Window {
-    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
-  }
-}
-
-function loadRazorpayScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (window.Razorpay) { resolve(); return; }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load Razorpay'));
-    document.body.appendChild(script);
-  });
-}
-
-function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toFixed(0)}`;
-}
-
-function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (m === 0) return `${h} hr${h > 1 ? 's' : ''}`;
-  return `${h}.5 hrs`;
-}
-
-function PaymentInner() {
+function PaymentContent({ handoff }: { handoff: PaymentHandoff }) {
   const router = useRouter();
-  const params = useSearchParams();
-  const { token, ready } = useAuth();
+  const { t } = useTranslation();
+  const { show } = useAppDialog();
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
+  const { selection, durationMinutes, hasPhone } = handoff;
 
-  const stationId = params.get('stationId') ?? '';
-  const lockerId = params.get('lockerId') ?? '';
-  const lockerNumber = params.get('lockerNumber') ?? '';
-  const size = (params.get('size') ?? 'medium') as 'small' | 'medium' | 'large';
-  const displayName = size.charAt(0).toUpperCase() + size.slice(1);
-  const minutes = Number(params.get('minutes') ?? 60);
-  const amountPaise = Number(params.get('totalPaise') ?? 0);
-  const hasPhone = params.get('hasPhone') === 'true';
-  const accentColor = SIZE_COLOR[size];
+  const [method, setMethod] = useState<PaymentMethod>('wallet');
+  const [processing, setProcessing] = useState(false);
+  // Set the instant Pay is tapped, before React shows the spinner, so two quick taps cannot both book.
+  const submitLock = useRef(false);
+  const attempts = useRef(createAttemptKeeper());
+  const confirmedRef = useRef(false);
 
-  const [method, setMethod] = useState<'wallet' | 'razorpay'>('wallet');
-  const [bookingError, setBookingError] = useState<string | null>(null);
-
-  const { data: wallet } = useQuery({
-    queryKey: ['wallet-balance'],
-    queryFn: async () => (await api.get<WalletBalanceResponse>('/api/v1/wallet/balance', token!)).data,
-    enabled: ready && !!token,
+  const price = usePriceEstimate({
+    stationId: selection.stationId,
+    lockerSize: selection.lockerSize,
+    durationMinutes,
+    couponCode: handoff.couponCode,
   });
+  const wallet = useWalletBalance();
 
-  const balancePaise = wallet?.balance_paise ?? 0;
-  const walletSufficient = balancePaise >= amountPaise;
-  const walletDebitPaise = method === 'wallet' ? amountPaise : 0;
-  const phoneRequiredPaise = hasPhone ? PHONE_MIN_BALANCE_PAISE + walletDebitPaise : 0;
-  const phoneSufficient = !hasPhone || balancePaise >= phoneRequiredPaise;
+  // The price is the server's, asked for now. It counts only when it has settled, not while a new one is coming.
+  const estimate = price.isFetching ? undefined : price.data?.estimate;
+  const amountPaise = estimate?.totalPaise ?? null;
+  // Only a coupon the server just confirmed goes with the booking, so the price shown is the price paid.
+  const couponForBooking = handoff.couponCode !== null && estimate?.couponCode === handoff.couponCode ? handoff.couponCode : null;
+  const couponDropped = handoff.couponCode !== null && estimate !== undefined && couponForBooking === null;
 
-  const { mutate: createBooking, isPending: isBooking } = useMutation({
-    mutationFn: async () => {
-      const res = await api.post<BookingResponse>('/api/v1/bookings', {
-        locker_id: lockerId,
-        locker_size: size,
-        station_id: stationId,
-        scheduled_start: new Date().toISOString(),
-        duration_minutes: minutes,
-        use_wallet: method === 'wallet',
-        coupon_code: null,
-        has_phone: hasPhone,
-      }, token!);
-      return res.data;
-    },
-    onSuccess: async (data) => {
-      if (method === 'wallet') {
-        router.push(`/booking/confirmed?bookingId=${data.booking_id}`);
-        return;
-      }
+  const balancePaise = settledData(wallet)?.balancePaise ?? null;
+  const facts = { method, amountPaise: amountPaise ?? 0, hasPhone, balancePaise };
+  const walletLine = walletRow({ loading: wallet.isFetching, balancePaise, amountPaise: amountPaise ?? 0 });
+  const note = phoneNote(facts);
+  const accent = sizeAccent(selection.lockerSize);
+  const label = lockerLabel(selection, t);
+  const lockerLine = selection.lockerNumber !== '' ? `${selection.lockerNumber} · ${label}` : label;
+  const total: TotalStatus = amountPaise !== null ? { kind: 'ready', amountPaise } : price.isError && !price.isFetching ? { kind: 'error' } : { kind: 'loading' };
 
-      if (!data.razorpay_order_id) {
-        setBookingError('Payment could not be started. Please try again.');
-        return;
-      }
+  // Load the card payment window ahead of time, so it opens at once after the booking is made.
+  useEffect(() => {
+    if (method === 'razorpay' && RAZORPAY_KEY_ID !== '') void prepareCheckout();
+  }, [method]);
 
-      try {
-        await loadRazorpayScript();
-        if (!window.Razorpay) throw new Error('Razorpay failed to load');
+  const tell = (title: string, message: string): void => show({ title, message });
 
-        const rzp = new window.Razorpay({
-          key: RAZORPAY_KEY_ID,
-          amount: data.final_amount_paise,
-          currency: 'INR',
-          name: 'MLock',
-          description: `MLock Locker Booking — ${displayName}`,
-          order_id: data.razorpay_order_id,
-          theme: { color: '#0f172a' },
-          handler: () => {
-            router.push(`/booking/confirmed?bookingId=${data.booking_id}`);
-          },
-          modal: {
-            ondismiss: async () => {
-              try {
-                await api.post(`/api/v1/bookings/${data.booking_id}/cancel`, {
-                  reason: 'Payment cancelled or dismissed by user',
-                }, token!);
-              } catch (cancelErr) {
-                if (cancelErr instanceof Error === false || !(cancelErr as { status?: number })?.status || (cancelErr as { status?: number }).status !== 409) {
-                  console.error('Failed to cancel booking after payment dismiss:', cancelErr);
-                }
-              }
-              setBookingError('Payment was cancelled. Your booking has been released.');
-            },
-          },
-        });
-        rzp.open();
-      } catch {
-        setBookingError('Payment failed to start. Please try again.');
-      }
-    },
-    onError: () => {
-      setBookingError('Booking failed. Please try again.');
-    },
-  });
-
-  const handlePay = () => {
-    setBookingError(null);
-    if (method === 'wallet' && !walletSufficient) {
-      setBookingError(`Your wallet has ${formatPaise(balancePaise)}. You need ${formatPaise(amountPaise)}.`);
-      return;
-    }
-    if (hasPhone && !phoneSufficient) {
-      setBookingError(`You need ${formatPaise(phoneRequiredPaise)} in your wallet to store a phone.`);
-      return;
-    }
-    createBooking();
+  // Stay locked afterwards: the page is about to be replaced, and a tap meanwhile must not book again.
+  const goConfirmed = (bookingId: string): void => {
+    if (confirmedRef.current) return;
+    confirmedRef.current = true;
+    submitLock.current = true;
+    attempts.current.finish();
+    void refreshMoneyQueries(queryClient);
+    router.replace(confirmedHref(bookingId));
   };
 
-  const processing = isBooking;
+  const reportOutcome = (outcome: Exclude<PayOutcome, { kind: 'confirmed' }>): void => {
+    if (outcome.kind === 'booking-failed') {
+      const { failure } = outcome;
+      // Not knowing whether the booking was saved keeps the key, so the next tap repeats the same request.
+      if (!failure.outcomeUnknown) attempts.current.finish();
+      if (isLockerTaken(failure)) {
+        // Someone else has this locker. The counts the station page drew are out of date, so they are read again.
+        void queryClient.invalidateQueries({ queryKey: STATION_QUERY_KEYS.lockers(selection.stationId) });
+        void queryClient.invalidateQueries({ queryKey: STATION_QUERY_KEYS.availability(selection.stationId) });
+        show({
+          title: t('payment.lockerTakenTitle'),
+          message: t('payment.lockerTakenMsg'),
+          buttons: [
+            { text: t('payment.chooseAnotherLocker'), onPress: () => router.replace('/station/' + encodeURIComponent(selection.stationId)) },
+          ],
+        });
+        return;
+      }
+      // No payment has been taken at this point, so this is never titled "Payment failed". "You have not been charged"
+      // is only said when the server clearly refused (see bookingFailedNotice).
+      const notice = bookingFailedNotice(failure);
+      const parts = [notice.messageText ?? t(notice.messageKey ?? 'payment.bookingFailed')];
+      if (notice.noteKey !== null) parts.push(t(notice.noteKey));
+      tell(t(notice.titleKey), parts.join(' '));
+      return;
+    }
+    // This attempt is over either way: the next press on Pay is a fresh attempt with a new booking.
+    attempts.current.finish();
+    if (outcome.kind === 'price-changed') {
+      void price.refetch();
+      tell(t('payment.priceChangedTitle'), outcome.released ? t('payment.priceChangedMsg', { amount: formatPaise(outcome.newAmountPaise) }) : t('payment.notReleased'));
+    } else if (outcome.kind === 'no-order') {
+      tell(t('payment.failed'), outcome.released ? t('payment.noOrderMsg') : t('payment.notReleased'));
+    } else {
+      // Not paid: the booking is cancelled (or, when that could not be confirmed, left for the server to free).
+      // Pay starts again from scratch, with a new availability check.
+      const notice = notPaidNotice(outcome);
+      const parts = [t(notice.messageKey)];
+      if (notice.reason !== null) parts.push(t('payment.notPaidReason', { reason: notice.reason }));
+      tell(t('payment.notCompletedTitle'), parts.join(' '));
+    }
+  };
+
+  const pay = async (amount: number): Promise<void> => {
+    try {
+      if (method === 'razorpay' && !(await prepareCheckout())) {
+        tell(t('payment.failed'), t('payment.checkoutLoadFailed'));
+        return;
+      }
+      const key = attempts.current.keyFor(
+        attemptSignature({ lockerId: selection.lockerId, durationMinutes, method, couponCode: couponForBooking, hasPhone }),
+      );
+      const outcome = await payForBooking(
+        { api, token: requireToken(token), checkout },
+        {
+          request: {
+            lockerId: selection.lockerId,
+            stationId: selection.stationId,
+            durationMinutes,
+            useWallet: method === 'wallet',
+            couponCode: couponForBooking,
+            phoneStored: hasPhone,
+          },
+          method,
+          shownAmountPaise: amount,
+          lockerName: label,
+          idempotencyKey: key,
+        },
+      );
+      if (outcome.kind === 'confirmed') {
+        goConfirmed(outcome.bookingId);
+        return;
+      }
+      reportOutcome(outcome);
+    } catch {
+      tell(t('payment.failed'), t('payment.bookingFailed'));
+    }
+    submitLock.current = false;
+    setProcessing(false);
+  };
+
+  const onPay = (): void => {
+    if (submitLock.current || amountPaise === null) return;
+    const check = checkBeforePay(facts);
+    // The balance is being read again right now (the spinner shows); that is not a failure to report.
+    if (check.kind === 'balance-unknown' && wallet.isFetching) return;
+    if (check.kind === 'balance-unknown') {
+      show({
+        title: t('payment.balanceCheckTitle'),
+        message: method === 'wallet' ? t('payment.balanceCheckWallet') : t('payment.balanceCheckPhone'),
+        buttons:
+          method === 'wallet'
+            ? [
+                { text: t('payment.useCard'), onPress: () => setMethod('razorpay') },
+                { text: t('payment.tryAgain'), onPress: () => void wallet.refetch() },
+              ]
+            : [{ text: t('payment.tryAgain'), onPress: () => void wallet.refetch() }],
+      });
+      return;
+    }
+    if (check.kind === 'wallet-short') {
+      tell(t('payment.insufficientBalance'), t('payment.walletShort', { balance: formatPaise(check.balancePaise), amount: formatPaise(check.amountPaise) }));
+      return;
+    }
+    if (check.kind === 'phone-short') {
+      tell(
+        t('payment.phoneShortTitle'),
+        t(check.method === 'wallet' ? 'payment.phoneShortWallet' : 'payment.phoneShortCard', {
+          required: formatPaise(check.requiredPaise),
+          balance: formatPaise(check.balancePaise),
+        }),
+      );
+      return;
+    }
+    if (method === 'razorpay' && RAZORPAY_KEY_ID === '') {
+      tell(t('payment.failed'), t('payment.cardUnavailable'));
+      return;
+    }
+    submitLock.current = true;
+    setProcessing(true);
+    void pay(amountPaise);
+  };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
-      <div style={{ background: '#fff', borderBottom: '1px solid #f1f5f9', padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, position: 'sticky', top: 0, zIndex: 10 }}>
-        <button onClick={() => router.back()} style={{ width: 36, height: 36, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <ArrowLeft size={20} color="#0f172a" />
-        </button>
-        <p style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>Payment</p>
-      </div>
-
-      <div style={{ maxWidth: 640, margin: '0 auto', padding: '20px', paddingBottom: 110 }}>
-        <p style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Order Summary</p>
-        <div style={{ background: '#fff', borderRadius: 18, padding: 4, border: '1px solid #f1f5f9', boxShadow: '0 1px 4px rgba(0,0,0,0.04)', marginBottom: 24 }}>
-          {[
-            { icon: Lock, bg: accentColor, label: 'Locker', value: `${lockerNumber} · ${displayName}` },
-            { icon: Clock, bg: '#475569', label: 'Duration', value: formatDuration(minutes) },
-            { icon: IndianRupee, bg: '#0f172a', label: 'Amount', value: formatPaise(amountPaise), big: true },
-          ].map((row, i) => (
-            <div key={row.label}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 14 }}>
-                <div style={{ width: 36, height: 36, borderRadius: 10, background: row.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <row.icon size={16} color="#fff" />
-                </div>
-                <div>
-                  <p style={{ fontSize: 12, color: '#94a3b8', fontWeight: 500, marginBottom: 2 }}>{row.label}</p>
-                  <p style={{ fontSize: row.big ? 20 : 14, fontWeight: row.big ? 900 : 700, color: row.big ? accentColor : '#0f172a' }}>{row.value}</p>
-                </div>
-              </div>
-              {i < 2 && <div style={{ height: 1, background: '#f8fafc', margin: '0 14px' }} />}
-            </div>
-          ))}
-        </div>
-
-        <p style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Use Wallet Balance</p>
-        <button
-          onClick={() => setMethod('wallet')}
-          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: method === 'wallet' ? '#f0fdf4' : '#fff', border: `1.5px solid ${method === 'wallet' ? '#22c55e' : '#e2e8f0'}`, borderRadius: 16, padding: 16, marginBottom: 10, boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: '#f0fdf4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Wallet size={22} color="#16a34a" />
-            </div>
-            <div style={{ textAlign: 'left' }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: '#0f172a' }}>MLock Wallet</p>
-              <p style={{ fontSize: 12, fontWeight: 600, color: walletSufficient ? '#16a34a' : '#dc2626', marginTop: 2 }}>
-                Balance: {formatPaise(balancePaise)}{!walletSufficient && ` (Short by ${formatPaise(amountPaise - balancePaise)})`}
-              </p>
-            </div>
-          </div>
-          <div style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${method === 'wallet' ? '#22c55e' : '#e2e8f0'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            {method === 'wallet' && <div style={{ width: 10, height: 10, borderRadius: 5, background: '#22c55e' }} />}
-          </div>
-        </button>
-
-        <button
-          onClick={() => setMethod('razorpay')}
-          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: method === 'razorpay' ? '#f0fdf4' : '#fff', border: `1.5px solid ${method === 'razorpay' ? '#22c55e' : '#e2e8f0'}`, borderRadius: 16, padding: 16, marginBottom: 20, boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: '#fff7ed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <CreditCard size={22} color="#c2410c" />
-            </div>
-            <div style={{ textAlign: 'left' }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: '#0f172a' }}>Pay Now</p>
-              <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>Powered by Razorpay</p>
-            </div>
-          </div>
-          <div style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${method === 'razorpay' ? '#22c55e' : '#e2e8f0'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            {method === 'razorpay' && <div style={{ width: 10, height: 10, borderRadius: 5, background: '#22c55e' }} />}
-          </div>
-        </button>
-
-        {hasPhone && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: phoneSufficient ? '#f0fdf4' : '#fef2f2', border: `1px solid ${phoneSufficient ? '#86efac' : '#fecaca'}`, borderRadius: 12, padding: 14, marginBottom: 16 }}>
-            <ShieldCheck size={16} color={phoneSufficient ? '#16a34a' : '#dc2626'} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span style={{ fontSize: 12, color: phoneSufficient ? '#15803d' : '#dc2626', lineHeight: 1.5 }}>
-              {phoneSufficient
-                ? `Phone storage requirement met (min. ${formatPaise(phoneRequiredPaise)} in wallet).`
-                : `You need ${formatPaise(phoneRequiredPaise)} in your wallet to store a phone.`}
-            </span>
-          </div>
+    <div className="flex min-h-full flex-1 flex-col bg-white">
+      <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col">
+        <FlowHeader title={t('payment.title')} onBack={() => router.back()} />
+        <PaymentSummary
+          lockerLine={lockerLine}
+          minutes={durationMinutes}
+          total={total}
+          accent={accent}
+          onRetry={() => {
+            void price.refetch();
+          }}
+        />
+        {couponDropped && (
+          <p className="px-5 pb-3 text-xs font-medium text-amber-600" role="status">
+            {t('payment.couponGone', { code: handoff.couponCode ?? '' })}
+          </p>
         )}
 
-        {bookingError && (
-          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: 14, marginBottom: 16 }}>
-            <ShieldCheck size={15} color="#dc2626" style={{ flexShrink: 0, marginTop: 1 }} />
-            <span style={{ fontSize: 12, color: '#dc2626', lineHeight: 1.5 }}>{bookingError}</span>
-          </div>
-        )}
+        <MethodSection
+          method={method}
+          locked={processing}
+          wallet={walletLine}
+          onSelect={(next) => {
+            setMethod(next);
+            if (next === 'wallet' && balancePaise === null && !wallet.isFetching) void wallet.refetch();
+          }}
+        />
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 12, padding: 14 }}>
-          <ShieldCheck size={15} color="#16a34a" style={{ flexShrink: 0, marginTop: 1 }} />
-          <span style={{ fontSize: 12, color: '#15803d', lineHeight: 1.5 }}>
-            {processing ? 'Processing...' : 'Your payment is secured with 256-bit encryption.'}
-          </span>
-        </div>
-      </div>
+        {note !== null && <PhoneBalanceNote note={note} />}
 
-      <div className="bottom-[72px] md:bottom-0 md:pl-[260px]" style={{ position: 'fixed', left: 0, right: 0, background: '#fff', padding: '16px 20px', paddingBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid #f1f5f9', boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
-        <div>
-          <p style={{ fontSize: 22, fontWeight: 900, color: '#0f172a' }}>{formatPaise(amountPaise)}</p>
-          <p style={{ fontSize: 12, color: '#94a3b8' }}>Order Summary</p>
+        <div className="flex items-center justify-center gap-1.5 px-5 py-[18px]">
+          <IoShieldCheckmarkOutline size={14} color="#94a3b8" aria-hidden="true" />
+          <p className="text-[11.5px] text-slate-400">{t('payment.processing')}</p>
         </div>
-        <button
-          onClick={handlePay}
-          disabled={processing}
-          className="hover:bg-[#1e293b] transition-colors active:scale-[0.98]"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, background: processing ? '#94a3b8' : '#0f172a', color: '#fff', fontWeight: 700, fontSize: 15, padding: '14px 24px', borderRadius: 16, border: 'none' }}
-        >
-          {processing ? <Loader2 size={16} className="animate-spin" /> : <Lock size={16} />}
-          {processing ? 'Processing...' : `Pay ${formatPaise(amountPaise)}`}
-        </button>
+
+        <PaymentFooter amountPaise={amountPaise} processing={processing} onPay={onPay} />
       </div>
     </div>
   );
 }
 
+function PaymentGate() {
+  const router = useRouter();
+  const { t } = useTranslation();
+  const params = useSearchParams();
+  const handoff = readPaymentHandoff((key) => params.get(key));
+  if (handoff === null) {
+    return <PaymentStateMessage icon={IoAlertCircleOutline} iconColor="#94a3b8" text={t('payment.invalidLink')} onBack={() => router.back()} />;
+  }
+  return <PaymentContent key={`${handoff.selection.lockerId}:${handoff.durationMinutes}`} handoff={handoff} />;
+}
+
 export default function PaymentPage() {
   return (
-    <Suspense fallback={<div style={{ minHeight: '100vh' }} />}>
-      <PaymentInner />
+    <Suspense fallback={<div className="min-h-full flex-1 bg-white" />}>
+      <PaymentGate />
     </Suspense>
   );
 }

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import type { StationResponse, StationDetail } from '@/lib/types';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/landing/Footer';
+import { API_BASE_URL } from '@/lib/env';
 
 const CITY_NAMES: Record<string, string> = {
   indore: 'Indore', mumbai: 'Mumbai', delhi: 'Delhi',
@@ -20,8 +21,7 @@ const AMENITY_ORDER = ['cctv', 'covered', 'accessible', '24_hours'];
 
 async function getStation(slug: string): Promise<StationDetail | null> {
   try {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    const res = await fetch(`${apiUrl}/api/v1/stations/${slug}`, { next: { revalidate: 60 } });
+    const res = await fetch(`${API_BASE_URL}/api/v1/stations/${slug}`, { next: { revalidate: 60 } });
     if (!res.ok) return null;
     const json: StationResponse = await res.json();
     return json.data || null;
