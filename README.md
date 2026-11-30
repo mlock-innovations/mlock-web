@@ -1,36 +1,49 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# mlock-web
 
-## Getting Started
+The MLock customer web app. Next.js 15 (App Router), React, TypeScript, Tailwind CSS with shadcn/ui. It does what the mobile app does, in a browser.
 
-First, run the development server:
+**Which branch:** work from `feature/web-snapshot-2026-11-12`. As of 30 Nov 2026 the default branch `main` is months behind and should not be used.
 
+Part of a five-repo system. **Full setup guide: see the `mlock-backend` README.** Start the backend first.
+
+## Run it
+
+Needs Node 24.
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+cp .env.example .env.local     # then fill it in (see below)
+npm run dev                    # http://localhost:3001
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The backend must allow this origin: its `CORS_ALLOWED_ORIGINS` must include `http://localhost:3001`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Settings (`.env.local`, git-ignored)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+All are `NEXT_PUBLIC_*`, which means they are **built into the app at build time** and visible to anyone. Never put a secret here.
 
-## Learn More
+| Name | What it is |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | The backend address only, no path. Locally `http://localhost:3100`. The app adds `/api/v1` itself. There is deliberately **no default**; the app stops with a clear message if it is missing |
+| `NEXT_PUBLIC_FIREBASE_*` (six) | The Firebase web app config (API key, auth domain, project id, storage bucket, messaging sender id, app id) |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps key (restrict it to your domains) |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Razorpay **key id** (test key outside production) |
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`npm run dev`, `npm run build`, `npm start`, `npm run lint`, `npm test` (vitest). The `e2e/` folder holds Playwright tests (`playwright.config.ts`); there is no npm script for them yet.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Folder map
 
-## Deploy on Vercel
+`app/` pages and routes, `components/`, `lib/` (API client, Firebase, env checks, realtime), `public/`, `tests/` and `e2e/`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Git rules
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+No direct commits to `staging` or `main`; open a pull request. Never commit `.env*` files.
+
+## Known gaps
+
+- No security headers are configured (`next.config.ts` is empty). Add the usual set (CSP, frame, referrer and content-type headers) before launch.
+- The login session token is kept in the browser's `localStorage` (`lib/auth/session-storage.ts`). A cookie-based session would be safer.
+- The support page calls `/api/v1/ai/chat`, which does not exist in `mlock-backend`.
+- `public/` still contains unused default Next.js images.
+- The repo has no CI. Run `npm run lint`, `npm test` and `npm run build` before opening a PR.
