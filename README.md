@@ -24,8 +24,8 @@ All are `NEXT_PUBLIC_*`, which means they are **built into the app at build time
 | Name | What it is |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | The backend address only, no path. Locally `http://localhost:3100`. The app adds `/api/v1` itself. There is deliberately **no default**; the app stops with a clear message if it is missing |
-| `NEXT_PUBLIC_FIREBASE_*` (six) | The Firebase web app config (API key, auth domain, project id, storage bucket, messaging sender id, app id) |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps key (restrict it to your domains) |
+| `NEXT_PUBLIC_FIREBASE_*` (six) | The Firebase web app config (API key, auth domain, project id, storage bucket, messaging sender id, app id). Where to find them: "Third-party accounts" in the `mlock-backend` README |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps key (restrict it to your domains). How to create one: "Third-party accounts" in the `mlock-backend` README |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Razorpay **key id** (test key outside production) |
 
 ## Scripts
